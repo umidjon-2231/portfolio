@@ -2,7 +2,8 @@
  * Seed. Run with `pnpm db:seed` (idempotent — singletons created only
  * if absent, collections only if empty) or `pnpm db:seed --reset`
  * (wipes every seeded collection/singleton first, then re-seeds — use
- * to re-apply changed seed content; this discards admin edits).
+ * to re-apply changed seed content; this discards admin edits, but keeps
+ * the profile's uploaded avatar and CV).
  */
 import mongoose from 'mongoose';
 import dbConnect from '@/lib/mongodb';
@@ -70,8 +71,19 @@ const ALL_MODELS = [
     Certification, Writing, OpenSource, EventModel, Coursework,
 ];
 
+/** Uploaded files hang off the profile; a reset must not orphan them. */
+async function readProfileUploads() {
+    const p = await Profile.findOne().select('avatar cv').lean<{avatar?: unknown; cv?: unknown}>();
+    return {
+        ...(p?.avatar ? {avatar: p.avatar} : {}),
+        ...(p?.cv ? {cv: p.cv} : {}),
+    };
+}
+
 async function main() {
     await dbConnect();
+
+    const keptUploads = RESET ? await readProfileUploads() : {};
 
     if (RESET) {
         console.log('Connected. Resetting seeded collections…\n');
@@ -85,7 +97,7 @@ async function main() {
         console.log('Connected. Seeding…\n');
     }
 
-    await seedSingleton('Profile', Profile, profileSeed);
+    await seedSingleton('Profile', Profile, {...profileSeed, ...keptUploads});
     await seedSingleton('SocialProof', SocialProof, socialProofSeed);
 
     await seedCollection('Experience', Experience, experienceSeed);
